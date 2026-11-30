@@ -15,7 +15,7 @@ Java client for the Scisbo files service: signed uploads, object metadata and si
 <dependency>
     <groupId>com.github.ahmtvc</groupId>
     <artifactId>scisbo-files-api-wrapper</artifactId>
-    <version>3.1.0</version>
+    <version>3.1.1</version>
 </dependency>
 ```
 
