@@ -15,7 +15,7 @@ Java client for the Scisbo files service: signed uploads, object metadata and si
 <dependency>
     <groupId>com.github.ahmtvc</groupId>
     <artifactId>scisbo-files-api-wrapper</artifactId>
-    <version>3.0.0</version>
+    <version>3.1.0</version>
 </dependency>
 ```
 
@@ -78,6 +78,23 @@ String avatar = client.publicUrl(photoId, Variants.THUMBNAIL);   // public objec
 
 Image fields (`width`, `height`, `blurhash`, `variants`) are null until processing finishes, and
 for anything that is not an image.
+
+## Read the bytes from a service
+
+```java
+try (InputStream content = client.openContent(id)) {   // needs the API key's bucket grant
+    content.transferTo(output);
+}
+```
+
+## Attributes
+
+```java
+client.updateAttributes(id, Map.of("retained", "true"));   // replaces all attributes
+```
+
+A bucket with `expire-after` removes files that are not `retained=true` once they have been
+unchanged that long.
 
 ## Delete
 

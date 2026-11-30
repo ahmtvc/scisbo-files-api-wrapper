@@ -139,6 +139,42 @@ public class FilesApiClient {
         return response == null || response.urls() == null ? Map.of() : response.urls();
     }
 
+    /**
+     * Streams an object's original bytes, for a service that needs the content itself (for example
+     * to attach it to a mail). The caller must close the stream.
+     */
+    public InputStream openContent(String objectId) throws FilesApiException {
+        HttpRequest httpRequest = this.apiRequest("/objects/" + encode(objectId) + "/content").GET().build();
+        HttpResponse<InputStream> response = this.execute(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
+
+        if (response.statusCode() >= 200 && response.statusCode() < 300) {
+            return response.body();
+        }
+
+        String body;
+
+        try (InputStream errorBody = response.body()) {
+            body = new String(errorBody.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            throw new FilesApiException("Could not read the files service's answer", exception);
+        }
+
+        throw new FilesApiException(this.messageOf(this.parseEnvelope(body), response), response.statusCode());
+    }
+
+    /** Replaces the object's attributes as a whole. */
+    public FileObject updateAttributes(String objectId, Map<String, String> attributes) throws FilesApiException {
+        JsonObject body = new JsonObject();
+        body.add("attributes", this.gson.toJsonTree(attributes));
+
+        HttpRequest httpRequest = this.apiRequest("/objects/" + encode(objectId))
+                .header(CONTENT_TYPE_HEADER, JSON)
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(this.gson.toJson(body)))
+                .build();
+
+        return this.send(httpRequest, FileObject.class);
+    }
+
     /** Deleting something that is already gone is not an error. */
     public void deleteObject(String objectId) throws FilesApiException {
         HttpRequest httpRequest = this.apiRequest("/objects/" + encode(objectId)).DELETE().build();
@@ -166,16 +202,7 @@ public class FilesApiClient {
     }
 
     private <T> T send(HttpRequest request, Type dataType) throws FilesApiException {
-        HttpResponse<String> response;
-
-        try {
-            response = this.httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-        } catch (IOException exception) {
-            throw new FilesApiException("Could not reach the files service", exception);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new FilesApiException("Interrupted while calling the files service", exception);
-        }
+        HttpResponse<String> response = this.execute(request, HttpResponse.BodyHandlers.ofString());
 
         JsonObject envelope = this.parseEnvelope(response.body());
 
@@ -194,6 +221,18 @@ public class FilesApiClient {
         }
     }
 
+    private <T> HttpResponse<T> execute(HttpRequest request, HttpResponse.BodyHandler<T> bodyHandler)
+            throws FilesApiException {
+        try {
+            return this.httpClient.send(request, bodyHandler);
+        } catch (IOException exception) {
+            throw new FilesApiException("Could not reach the files service", exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new FilesApiException("Interrupted while calling the files service", exception);
+        }
+    }
+
     private JsonObject parseEnvelope(String body) {
         if (body == null || body.isBlank()) {
             return null;
@@ -207,7 +246,7 @@ public class FilesApiClient {
         }
     }
 
-    private String messageOf(JsonObject envelope, HttpResponse<String> response) {
+    private String messageOf(JsonObject envelope, HttpResponse<?> response) {
         if (envelope != null && envelope.has("message") && !envelope.get("message").isJsonNull()) {
             return envelope.get("message").getAsString();
         }

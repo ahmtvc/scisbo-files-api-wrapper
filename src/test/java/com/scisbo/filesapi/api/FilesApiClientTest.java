@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -60,6 +61,9 @@ class FilesApiClientTest {
         this.respond("/files/objects", 200, "{\"success\":true,\"data\":[" + OBJECT_JSON + "]}");
         this.respond("/files/objects/missing", 404, "{\"success\":false,\"message\":\"Object not found\"}");
         this.respond("/files/objects/forbidden", 403, "{\"success\":false,\"message\":\"You may not store objects in bucket 'drive'\"}");
+        this.respond("/files/objects/o1/content", 200, "raw attachment bytes");
+        this.respond("/files/objects/missing/content", 404, "{\"success\":false,\"message\":\"Object not found\"}");
+        this.respond("/files/objects/o1", 200, "{\"success\":true,\"data\":" + OBJECT_JSON + "}");
         this.respond("/files/objects/signed-urls", 200, """
                 {"success":true,"data":{"urls":{"o1":{"original":"u","thumbnail":"t","medium":"u"}},
                  "expiresAt":"2026-11-25T12:00:00Z"}}""");
@@ -137,6 +141,28 @@ class FilesApiClientTest {
     void buildsPublicUrlsWithoutACall() {
         assertEquals(this.baseUrl + "o/o1?variant=thumbnail", this.client.publicUrl("o1", "thumbnail"));
         assertEquals(this.baseUrl + "o/o1", this.client.publicUrl("o1", null));
+    }
+
+    @Test
+    void streamsAnObjectsContentWithTheApiKey() throws FilesApiException, IOException {
+        try (InputStream content = this.client.openContent("o1")) {
+            assertEquals("raw attachment bytes", new String(content.readAllBytes(), StandardCharsets.UTF_8));
+        }
+
+        assertEquals(API_KEY, this.requestByPath.get("/files/objects/o1/content").apiKey());
+
+        FilesApiException exception = assertThrows(FilesApiException.class, () -> this.client.openContent("missing"));
+        assertTrue(exception.isNotFound());
+        assertEquals("Object not found", exception.getMessage());
+    }
+
+    @Test
+    void replacesAttributesWithAPatch() throws FilesApiException {
+        this.client.updateAttributes("o1", Map.of("retained", "true"));
+
+        RecordedRequest request = this.requestByPath.get("/files/objects/o1");
+        assertEquals("PATCH", request.method());
+        assertEquals("{\"attributes\":{\"retained\":\"true\"}}", request.body());
     }
 
     private void respond(String path, int status, String body) {
